@@ -1,6 +1,6 @@
 # 轨迹地图 · GPS Track Map
 
-浏览器端运行的 GPS 轨迹记录 + 卫星区域图导出工具。纯静态单页应用，打开 HTML 即用，不需要后端、不需要构建。
+浏览器端运行的 GPS 轨迹记录 + 卫星区域图导出工具。纯静态单页应用，不需要后端、不需要构建，可用官方 nginx 镜像或本仓库的 Dockerfile 一键部署。
 
 ## 功能
 
@@ -22,7 +22,7 @@
 **地图标点**
 - 在地图上点一下即可添加标记并命名（楼栋、机柜、井盖……）
 - 标记可改名、删除、点击列表定位
-- 导出的区域图会带上标记针与名称标签
+- 导出的区域图会带上标记针与名称标签，标签位置与地图上一致（针尖下方）
 
 **坐标与底图**
 - 高德矢量 / 高德影像 / OpenStreetMap / 纯轨迹四种底图
@@ -32,20 +32,89 @@
 ## 目录
 
 ```
-index.html      页面结构（引入 Leaflet CDN、style.css、app.js）
-style.css       样式
-app.js          应用入口：按顺序取回 app.part1~3.js 并执行
-app.part1~3.js  应用逻辑（压缩构建产物按代码顺序切成三段）
+index.html          页面结构（引入 Leaflet CDN、style.css、app.js）
+style.css           样式
+app.js              加载器：fetch 三段分片后拼成一个 IIFE 执行
+app.part1~3.js      应用逻辑分片（压缩构建产物，合计约 53 KB）
+Dockerfile          静态镜像构建（nginx:alpine + 本仓库静态文件）
+docker/nginx.conf   站点配置（gzip、缓存策略、安全头、/healthz）
+docker-compose.yml  一键编排（端口、健康检查、只读根文件系统）
+.dockerignore       构建上下文裁剪
 ```
 
-## 使用
+> `app.js` 之所以拆成三段，是因为应用逻辑是单行 53 KB 的压缩产物，分片便于在网页端按序加载与逐文件校验。
+> 因为用了 `fetch`，**必须通过 http(s) 打开**（Docker / nginx / Pages 都行），直接双击 `file://` 会因跳域限制失败。
 
-放到静态服务器（或仓库 Pages）访问 `index.html` 即可。
+## Docker 部署
 
-> 定位功能需要 HTTPS 或 localhost 环境，`file://` 下浏览器会拒绕授权。
-> 直接双击本地 HTML 时也会因 `fetch` 限制导致脚本加载失败，请用任意 http 静态服务（如 `python3 -m http.server`）。
-> 卫星瓦片来自高德，仅用于个人查看，请遵守对应服务的使用条款。
+镜像只做一件事：用 nginx 把 `gh/` 目录里的静态文件发出去，没有后端、没有构建产物拷贝。
+
+### 方式一：docker compose（推荐）
+
+```bash
+git clone https://github.com/ctfrookie/gps-track-map.git
+cd gps-track-map
+docker compose up -d --build
+```
+
+访问 `http://<主机IP>:8080/`；改端口用环境变量：
+
+```bash
+TRACKMAP_PORT=9080 docker compose up -d --build
+```
+
+常用运维命令：
+
+```bash
+docker compose ps               # 含 healthy 状态
+docker compose logs -f          # 访问日志
+docker compose down             # 停止并移除容器
+docker compose up -d --build    # 更新代码后重建
+```
+
+### 方式二：docker 单命令
+
+```bash
+docker build -t gps-track-map .
+docker run -d --name gps-track-map -p 8080:80 --restart unless-stopped gps-track-map
+curl -s http://127.0.0.1:8080/healthz   # 探活，返回 ok
+```
+
+### 方式三：不构建镜像，直接挂单文件版
+
+单文件版（`轨迹地图.html`，Leaflet 已内联、无需 fetch）可以直接覆盖进官方 nginx 镜像的入口页：
+
+```bash
+docker run -d --name track-map -p 8080:80 --restart unless-stopped \
+  -v "$PWD/轨迹地图.html:/usr/share/nginx/html/index.html:ro" \
+  nginx:1.27-alpine
+```
+
+适合内网离线环境：只需要一个 HTML 文件，不必克隆仓库。
+
+### HTTPS 说明（重要）
+
+浏览器只在**安全上下文**（HTTPS 或 `localhost`）下才授予定位权限。通过 `http://内网IP:8080` 打开时，地图浏览、区域图导出、标点全部正常，但「定位 / 记录轨迹」会被浏览器拒绝。需要真正记录轨迹时，请在前面套一层 HTTPS 反代（Nginx Proxy Manager / Caddy / Traefik），或在手机端用 `localhost` 场景（如 Capacitor 打包）访问。
+
+### 镜像特性
+
+- 基础镜像 `nginx:1.27-alpine`，镜像约 20 MB，首屏传输约 22 KB
+- 整站 gzip：三段分片 JS 从 53 KB 压到约 22 KB
+- 缓存策略：入口页 `no-cache`（升级后刷新即生效），`*.js` / `*.css` `max-age=600`
+- `server_tokens off`，并带 `X-Content-Type-Options` / `X-Frame-Options` / `Referrer-Policy`
+- 内置 `HEALTHCHECK` 打 `/healthz`；compose 默认 `read_only: true` + tmpfs，容器不写盘（排障时可注释掉那三行）
+
+### 反代示例（Caddy）
+
+```caddyfile
+map.example.com {
+    reverse_proxy 127.0.0.1:8080
+}
+```
+
+Caddy 会自动申请证书，之后就满足定位所需的安全上下文。
 
 ## 说明
 
-应用逻辑是一个 IIFE 构建产物，包含坐标纠偏、瓦片拼接、Canvas 合成导出与多边形裁剪等实现；因单文件体积较大，按代码顺序拆成 `app.part1~3.js` 三段提交，`app.js` 负责顺序拼接后执行，拼接结果与单文件构建产物一致。
+`app.part*.js` 为压缩后的构建产物，逻辑是一个 IIFE，包含坐标纪偏、瓦片拼接、Canvas 合成导出与多边形裁剪等实现。
+卫星瓦片来自高德，仅用于个人查看，请遵守对应服务的使用条款。
