@@ -16,6 +16,14 @@ a.icon-btn{text-decoration:none}
 .linkrow svg{width:16px;height:16px;flex:none;color:#c9d5ea}
 .linkrow em{margin-left:auto;font-style:normal;font-size:11px;font-weight:500;color:#93a2ba}
 #secState{float:right;font-weight:600}
+/* 标点列表折叠 */
+.pin-tools{display:flex;align-items:center;gap:8px;text-transform:none;letter-spacing:0}
+.foldbtn{display:inline-flex;align-items:center;gap:3px;font-size:11px;font-weight:600;letter-spacing:0;text-transform:none;color:#cfe0ff;background:rgba(120,170,255,.14);border:1px solid rgba(120,170,255,.34);border-radius:999px;padding:2px 9px;line-height:1.6;cursor:pointer;transition:.15s}
+.foldbtn:hover{background:rgba(120,170,255,.26);color:#fff}
+.foldbtn[hidden]{display:none}
+#pinBox{position:relative;margin-top:9px;max-height:320px;overflow:auto;scrollbar-width:thin}
+#pinBox.collapsed{max-height:106px;overflow:hidden}
+#pinBox.collapsed::after{content:"";position:absolute;left:0;right:0;bottom:0;height:24px;background:linear-gradient(180deg,rgba(11,16,26,0),rgba(11,16,26,.94));pointer-events:none}
 #secWarn{position:fixed;z-index:970;left:50%;transform:translateX(-50%);top:60px;width:max-content;max-width:min(600px,calc(100vw - 24px));display:none;gap:9px;align-items:flex-start;padding:10px 12px;border-radius:14px;background:linear-gradient(180deg,rgba(124,74,12,.97),rgba(92,54,8,.97));border:1px solid rgba(255,190,80,.4);color:#ffe9bd;box-shadow:0 16px 36px rgba(6,10,20,.5);backdrop-filter:blur(14px)}
 #secWarn.show{display:flex}
 #secWarn>svg{width:17px;height:17px;flex:none;margin-top:1px;color:#ffc061}
@@ -154,13 +162,13 @@ a.icon-btn{text-decoration:none}
         <div class="mini" style="margin-top:9px">「生成轨迹图」会输出一张 1600×1200 的 PNG，含底图、轨迹、公里刻度与数据面板。</div>
       </div>
       <div class="card">
-        <div class="card-t"><span>地图标记</span><span id="pinCount">0 个</span></div>
+        <div class="card-t"><span>地图标记</span><span class="pin-tools"><span id="pinCount">0 个</span><button id="pinFold" class="foldbtn" hidden>展开</button></span></div>
         <div class="mini" style="margin-bottom:9px">点「开始标点」后在地图上点一下，就能给楼栋、机柜、井盖之类起个名字；导出的区域图里会带上标记和名称。</div>
         <div class="row">
           <button class="btn" id="btnPinMode" style="flex:1">开始标点</button>
           <button class="btn" id="btnPinClear" style="flex:none;padding:0 14px">清空</button>
         </div>
-        <div id="pinList" class="mini" style="margin-top:9px"></div>
+        <div id="pinBox" class="collapsed"><div id="pinList" class="mini"></div></div>
       </div>
       <div class="card">
         <div class="card-t"><span>配置导出 / 导入</span></div>
@@ -271,6 +279,29 @@ a.icon-btn{text-decoration:none}
     ev.stopPropagation();
     warn('当前是 http 访问，浏览器不会授予定位权限：请改用 https 反向代理地址打开本页（或在本机用 localhost 访问）。');
   }, true);
+})();
+
+/* ===================== 标点列表折叠 ===================== */
+(function(){
+  var box = document.getElementById('pinBox');
+  var btn = document.getElementById('pinFold');
+  var cnt = document.getElementById('pinCount');
+  if(!box || !btn) return;
+  var open = false;
+  function sync(){
+    var n = cnt ? (parseInt(cnt.textContent, 10) || 0) : box.querySelectorAll('.pinrow').length;
+    if(n <= 3){
+      btn.hidden = true;
+      box.classList.remove('collapsed');
+      return;
+    }
+    btn.hidden = false;
+    box.classList.toggle('collapsed', !open);
+    btn.textContent = open ? '收起' : ('展开全部 ' + n);
+  }
+  btn.addEventListener('click', function(){ open = !open; sync(); });
+  if(cnt && window.MutationObserver) new MutationObserver(sync).observe(cnt, {childList:true, characterData:true, subtree:true});
+  sync();
 })();
 </script>
 </body>
