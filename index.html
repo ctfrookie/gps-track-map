@@ -5,8 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#0b0f18">
 <title>轨迹地图 · 定位与轨迹可视化</title>
-<link rel="stylesheet" href="https://fastly.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="https://fastly.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css"><link rel="stylesheet" href="style.css">
 </head>
 <body>
 <div id="map"></div>
@@ -95,15 +94,15 @@
     <section class="pane" id="pane-settings">
       <div class="card">
         <div class="card-t"><span>区域地图（框选导出）</span></div>
-        <div class="mini" style="margin-bottom:10px">点按钮进入选区：<b style="color:#9fc6ff">拖动地图</b>摆位置，<b style="color:#9fc6ff">＋ / －</b> 调范围，点心尺寸可手动输入，切 ◆ 可用多边形。</div>
+        <div class="mini" style="margin-bottom:10px">点按钮进入选区：<b style="color:#9fc6ff">拖动地图</b>摆位置，<b style="color:#9fc6ff">＋ / －</b> 调范围，一分钟出一张高清区域图（可叠轨迹、加网格与图例）。</div>
         <button class="btn primary" id="btnSelectArea" style="width:100%">框选区域</button>
         <div id="areaStatus" class="mini" style="margin-top:8px">未框选</div>
-        <div class="mini" style="margin-top:8px;padding-top:8px;border-top:1px solid rgba(255,255,255,.07)">导出为原生像素 PNG；多边形外的背景可选透明 / 白色 / 深色。</div>
+        <div class="mini" style="margin-top:8px;padding-top:8px;border-top:1px solid rgba(255,255,255,.07)">导出为原生像素 PNG；若需要真正的 AI 超分（放大 2–4 倍、去噪补细节），把导出的图发到豆包说「AI 优化这张区域地图」，我会用图像增强处理。</div>
       </div>
       <div class="card">
         <div class="card-t"><span>底图</span></div>
         <div id="bmList"></div>
-        <div class="mini" style="margin-top:8px">高德底图为国内坐标系（GCJ-02），轨迹与标记会自动做坐标纠偏，显示位置准确。</div>
+        <div class="mini" style="margin-top:8px">高德底图为国内坐标系（GCJ-02），轨迹会自动做坐标纠偏，显示位置准确。</div>
       </div>
       <div class="card">
         <div class="card-t"><span>显示</span></div>
@@ -136,7 +135,7 @@
       <div class="card">
         <div class="card-t"><span>数据</span></div>
         <button class="btn danger" id="btnClear" style="width:100%">清空全部轨迹</button>
-        <div class="mini" style="margin-top:9px">轨迹与标记保存在本机浏览器（localStorage），不会上传。</div>
+        <div class="mini" style="margin-top:9px">轨迹保存在本机浏览器（localStorage），不会上传。</div>
       </div>
     </section>
 
