@@ -1,0 +1,37 @@
+services:
+  track-map:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: gps-track-map:latest
+    container_name: gps-track-map
+    restart: unless-stopped
+
+    # 宿主机端口可通过环境变量覆盖：TRACKMAP_PORT=9080 docker compose up -d
+    ports:
+      - "${TRACKMAP_PORT:-8080}:80"
+
+    environment:
+      # 让 musl 用本地时区，nginx 访问日志时间戳会是北京时间
+      - TZ=Asia/Shanghai
+
+    # 静态站点不需要写文件系统；万一启动报错，先注释这三行排障
+    read_only: true
+    tmpfs:
+      - /var/cache/nginx
+      - /var/run
+      - /tmp
+
+    # 继承镜像内 HEALTHCHECK，这里再加一层可见的探活间隔
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1/healthz"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 3s
+
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
