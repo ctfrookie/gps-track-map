@@ -27,23 +27,25 @@
 **坐标与底图**
 - 高德矢量 / 高德影像 / OpenStreetMap / 纯轨迹四种底图
 - 高德底图为 GCJ-02，轨迹与标记按 WGS-84 存储，显示时自动纠偏（`wgs2gcj` 正解 + 迭代反解），导出与分享不会出现偏移
-- 轨迹格式：导出 GPX / GeoJSON / CSV
+- 轨迹格式：导入 / 导出 GPX / GeoJSON / CSV
 
 ## 目录
 
 ```
-index.html    页面结构（引入 Leaflet CDN、style.css、app.js）
-style.css     样式
-app.js        应用逻辑（压缩后的构建产物）
+index.html      页面结构（引入 Leaflet CDN、style.css、app.js）
+style.css       样式
+app.js          应用入口：按顺序取回 app.part1~3.js 并执行
+app.part1~3.js  应用逻辑（压缩构建产物按代码顺序切成三段）
 ```
 
 ## 使用
 
-直接打开 `index.html`（或在仓库 Pages 中访问）即可。
+放到静态服务器（或仓库 Pages）访问 `index.html` 即可。
 
-> 定位功能需要 HTTPS 或 localhost 环境，`file://` 下浏览器会拒绝授权。
+> 定位功能需要 HTTPS 或 localhost 环境，`file://` 下浏览器会拒绕授权。
+> 直接双击本地 HTML 时也会因 `fetch` 限制导致脚本加载失败，请用任意 http 静态服务（如 `python3 -m http.server`）。
 > 卫星瓦片来自高德，仅用于个人查看，请遵守对应服务的使用条款。
 
 ## 说明
 
-`app.js` 为压缩后的构建产物，便于直接部署；逻辑本身是一个 IIFE，包含坐标纠偏、瓦片拼接、Canvas 合成导出与多边形裁剪等实现。
+应用逻辑是一个 IIFE 构建产物，包含坐标纠偏、瓦片拼接、Canvas 合成导出与多边形裁剪等实现；因单文件体积较大，按代码顺序拆成 `app.part1~3.js` 三段提交，`app.js` 负责顺序拼接后执行，拼接结果与单文件构建产物一致。
