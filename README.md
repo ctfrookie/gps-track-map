@@ -88,6 +88,8 @@ docker compose down             # 停止并移除容器
 docker compose up -d --build    # 更新代码后重建
 ```
 
+> 构建报 `failed to compute cache key: "/gh": not found`（或日志里出现 `COPY gh/ …`）说明本地是旧代码：早期版本把站点文件放在 `gh/` 目录，现在已移到仓库根目录。`git pull` 后重新 `docker compose up -d --build` 即可，不用改 Dockerfile。
+
 ### 方式二：docker 单命令
 
 ```bash
