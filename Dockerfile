@@ -18,10 +18,17 @@ LABEL org.opencontainers.image.title="gps-track-map" \
 RUN rm -rf /usr/share/nginx/html/*
 
 COPY docker/nginx.conf /etc/nginx/conf.d/default.conf
-COPY gh/ /usr/share/nginx/html/
+
+# 站点文件位于仓库根目录，逐个显式列出（避免把 .git / 调试图 / 文档一起打进镜像）
+COPY index.html style.css app.js \
+     app.part1.js app.part2.js app.part3.js \
+     /usr/share/nginx/html/
 
 # 静态资源不需要写权限；配合 compose 里的 read_only 也不会报错
+# 顺便做两道构建期检查：入口页与最后一段分片必须存在，配置必须通过 nginx -t
 RUN chown -R nginx:nginx /usr/share/nginx/html \
+ && test -f /usr/share/nginx/html/index.html \
+ && test -f /usr/share/nginx/html/app.part3.js \
  && nginx -t
 
 EXPOSE 80

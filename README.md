@@ -47,7 +47,7 @@ docker-compose.yml  一键编排（端口、健康检查、只读根文件系统
 
 ## Docker 部署
 
-镜像只做一件事：用 nginx 把 `gh/` 目录里的静态文件发出去，没有后端、没有构建产物拷贝。
+镜像只做一件事：用 nginx 把仓库根目录的静态文件（`index.html` / `style.css` / `app.js` / `app.part1~3.js`）发出去，没有后端、没有构建产物拷贝。
 
 ### 方式一：docker compose（推荐）
 
@@ -90,7 +90,7 @@ docker run -d --name track-map -p 8080:80 --restart unless-stopped \
   nginx:1.27-alpine
 ```
 
-适合内网离线环境：只需要一个 HTML 文件，不必克隆仓库。
+适合内网离线环境：只需要一个 HTML 文件，不必克隆仓库。（这个单文件不在仓库里，需要从本地或发布页拿到。）
 
 ### HTTPS 说明（重要）
 
