@@ -7,9 +7,11 @@ services:
     container_name: gps-track-map
     restart: unless-stopped
 
-    # 宿主机端口可通过环境变量覆盖：TRACKMAP_PORT=9080 docker compose up -d
+    # 只绑定宿主机回环地址：容器不直接对外暴露，外部访问必须经过 HTTPS 反向代理
+    # 端口可通过环境变量覆盖：TRACKMAP_PORT=9080 docker compose up -d
+    # 若确需临时在局域网内明文调试（此时浏览器不会给定位权限），把下面的 127.0.0.1 改成 0.0.0.0
     ports:
-      - "${TRACKMAP_PORT:-8080}:80"
+      - "127.0.0.1:${TRACKMAP_PORT:-8080}:80"
 
     environment:
       # 让 musl 用本地时区，nginx 访问日志时间戳会是北京时间
