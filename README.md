@@ -2,6 +2,10 @@
 
 浏览器端运行的 GPS 轨迹记录 + 卫星区域图导出工具。纯静态单页应用，不需要后端、不需要构建，可用官方 nginx 镜像或本仓库的 Dockerfile 一键部署。
 
+开源地址：<https://github.com/ctfrookie/gps-track-map> —— 页面右上角的 GitHub 图标、设置页「关于 / 开源」卡片都会跳到这个仓库。
+
+> 部署默认只监听 `127.0.0.1`：**要给别人访问必须套一层 HTTPS 反向代理**，否则浏览器不给定位权限（详见「反向代理与 HTTPS」）。
+
 ## 功能
 
 **轨迹记录**
@@ -30,6 +34,11 @@
 - 导入前先列出文件里有什么；标记可选「保留现有并追加」或「覆盖现有」
 - 坐标统一按 WGS-84 存，高德底图下导出→导入不会偏移；轨迹不进配置（体积大，用 GPX / GeoJSON 单独导出）
 
+**部署与提示**
+- Docker 镜像默认只监听 `127.0.0.1`，不直接对外暴露，外部访问统一走 HTTPS 反向代理
+- 用 http 打开时，页面顶部会出现黄色提示条；点「开始记录 / 定位」也会先说明原因，而不是让浏览器抛「权限被拒绝」
+- 界面内带开源地址入口（顶栏图标 + 设置页「关于 / 开源」卡片），并实时显示当前访问方式（`https · 可定位` / `http · 不可定位`）
+
 **坐标与底图**
 - 高德矢量 / 高德影像 / OpenStreetMap / 纯轨迹四种底图
 - 高德底图为 GCJ-02，轨迹与标记按 WGS-84 存储，显示时自动纠偏（`wgs2gcj` 正解 + 迭代反解），导出与分享不会出现偏移
@@ -50,6 +59,7 @@ docker-compose.yml  一键编排（端口、健康检查、只读根文件系统
 
 > `app.js` 之所以拆成三段，是因为应用逻辑是单行 53 KB 的压缩产物，分片便于在网页端按序加载与逐文件校验。
 > 因为用了 `fetch`，**必须通过 http(s) 打开**（Docker / nginx / Pages 都行），直接双击 `file://` 会因跨域限制失败。
+> 开源入口与「非 HTTPS 提示」这层 UI 直接内联在 `index.html` 里（一小段 `<style>` + `<script>`），不额外增加文件，也不动 `style.css` / `app.part*.js`。
 
 ## Docker 部署
 
@@ -63,7 +73,7 @@ cd gps-track-map
 docker compose up -d --build
 ```
 
-访问 `http://<主机IP>:8080/`；改端口用环境变量：
+容器只把端口绑在 `127.0.0.1` 上，所以本机直接访问 `http://127.0.0.1:8080/`（`localhost` 属于安全上下文，定位可用）；**其它设备请走反向代理**，见下方「反向代理与 HTTPS」。改端口用环境变量：
 
 ```bash
 TRACKMAP_PORT=9080 docker compose up -d --build
@@ -82,7 +92,7 @@ docker compose up -d --build    # 更新代码后重建
 
 ```bash
 docker build -t gps-track-map .
-docker run -d --name gps-track-map -p 8080:80 --restart unless-stopped gps-track-map
+docker run -d --name gps-track-map -p 127.0.0.1:8080:80 --restart unless-stopped gps-track-map
 curl -s http://127.0.0.1:8080/healthz   # 探活，返回 ok
 ```
 
@@ -91,26 +101,20 @@ curl -s http://127.0.0.1:8080/healthz   # 探活，返回 ok
 单文件版（`轨迹地图.html`，Leaflet 已内联、无需 fetch）可以直接覆盖进官方 nginx 镜像的入口页：
 
 ```bash
-docker run -d --name track-map -p 8080:80 --restart unless-stopped \
+docker run -d --name track-map -p 127.0.0.1:8080:80 --restart unless-stopped \
   -v "$PWD/轨迹地图.html:/usr/share/nginx/html/index.html:ro" \
   nginx:1.27-alpine
 ```
 
 适合内网离线环境：只需要一个 HTML 文件，不必克隆仓库。（这个单文件不在仓库里，需要从本地或发布页拿到。）
 
-### HTTPS 说明（重要）
+### 反向代理与 HTTPS（重要）
 
-浏览器只在**安全上下文**（HTTPS 或 `localhost`）下才授予定位权限。通过 `http://内网IP:8080` 打开时，地图浏览、区域图导出、标点全部正常，但「定位 / 记录轨迹」会被浏览器拒绝。需要真正记录轨迹时，请在前面套一层 HTTPS 反代（Nginx Proxy Manager / Caddy / Traefik），或在手机端用 `localhost` 场景（如 Capacitor 打包）访问。
+浏览器只在**安全上下文**（HTTPS，或 `localhost` / `127.0.0.1`）下才授予定位权限。这也是 compose 默认只绑定 `127.0.0.1` 的原因：容器本身不对外，外面套一层带证书的反代，就同时拿到「安全上下文」和「可远程访问」。
 
-### 镜像特性
+用 `http://内网IP:8080` 打开时，地图浏览、区域图导出、标点都正常，但「定位 / 记录轨迹」会被浏览器拒绝——此时页面顶部会出现黄色提示条，点「开始记录」也会弹出说明，设置页会显示 `http · 不可定位`。
 
-- 基础镜像 `nginx:1.27-alpine`，镜像约 20 MB，首屏传输约 22 KB
-- 整站 gzip：三段分片 JS 从 53 KB 压到约 22 KB
-- 缓存策略：入口页 `no-cache`（升级后刷新即生效），`*.js` / `*.css` `max-age=600`
-- `server_tokens off`，并带 `X-Content-Type-Options` / `X-Frame-Options` / `Referrer-Policy`
-- 内置 `HEALTHCHECK` 打 `/healthz`；compose 默认 `read_only: true` + tmpfs，容器不写盘（排障时可注释掉那三行）
-
-### 反代示例（Caddy）
+**Caddy（自动签证书，最省事）**
 
 ```caddyfile
 map.example.com {
@@ -118,7 +122,36 @@ map.example.com {
 }
 ```
 
-Caddy 会自动申请证书，之后就满足定位所需的安全上下文。
+**Nginx + 已有证书**
+
+```nginx
+server {
+    listen 443 ssl http2;
+    server_name map.example.com;
+
+    ssl_certificate     /etc/nginx/certs/map.example.com.pem;
+    ssl_certificate_key /etc/nginx/certs/map.example.com.key;
+
+    location / {
+        proxy_pass http://127.0.0.1:8080;
+        proxy_set_header Host              $host;
+        proxy_set_header X-Real-IP         $remote_addr;
+        proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+}
+```
+
+也可以直接用 Nginx Proxy Manager / Traefik 面板加一条反代规则。手机要记录轨迹时，用 `https://map.example.com` 打开，定位就能正常授权。
+
+### 镜像特性
+
+- 基础镜像 `nginx:1.27-alpine`，镜像约 20 MB，首屏传输约 22 KB
+- 整站 gzip：三段分片 JS 从 53 KB 压到约 22 KB
+- 缓存策略：入口页 `no-cache`（升级后刷新即生效），`*.js` / `*.css` `max-age=600`
+- `server_tokens off`，并带 `X-Content-Type-Options` / `X-Frame-Options` / `Referrer-Policy`
+- 默认只监听 `127.0.0.1`（compose 里写死 `127.0.0.1:${TRACKMAP_PORT:-8080}:80`），对外暴露交给反代
+- 内置 `HEALTHCHECK` 打 `/healthz`；compose 默认 `read_only: true` + tmpfs，容器不写盘（排障时可注释掉那三行）
 
 ## 说明
 
