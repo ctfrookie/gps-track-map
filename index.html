@@ -2,39 +2,76 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0b0f18">
 <title>轨迹地图 · 定位与轨迹可视化</title>
-<link rel="stylesheet" href="https://fastly.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="https://fastly.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css"><link rel="stylesheet" href="style.css">
 </head>
 <body>
 <div id="map"></div>
-<div id="modalWrap"><div class="modal" role="dialog" aria-modal="true"><h3 id="mTitle"></h3><p id="mDesc" class="mini"></p><div id="mField"></div><div class="mrow"><button class="btn ghost" id="mCancel">取消</button><button class="btn primary" id="mOk">确定</button></div></div></div>
-<div id="prog"><div class="bar"><i id="progBar"></i></div><span id="progTxt"></span></div>
-<div id="toast"></div>
-<button id="btnSheet" aria-label="面板"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h10"/></svg></button>
-<aside id="side">
-  <header class="hd"><b>轨迹地图</b><span id="recHint">未记录</span></header>
-  <nav class="tabs">
-    <button data-tab="tracks" class="on">轨迹</button>
-    <button data-tab="stats">数据</button>
+
+<header id="topbar">
+  <div class="brand">
+    <svg viewBox="0 0 24 24" fill="none" stroke="#4ade80" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 20l-5.5-2.5V6L9 8.5 15 4l5.5 2.5V19L15 16.5 9 20z"/><path d="M9 8.5v11.5M15 4v12.5"/></svg>
+    轨迹地图
+  </div>
+  <div class="pill" id="statusPill"><i class="dot"></i><span>等待定位</span></div>
+  <div class="spacer"></div>
+  <button class="icon-btn" id="btnTogglePanel" title="显示/隐藏面板">
+    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h10"/></svg>
+  </button>
+</header>
+
+<div id="hud">
+  <div><b id="hudDist">0.00</b><span>公里</span></div>
+  <div><b id="hudTime">0:00</b><span>时长</span></div>
+  <div><b id="hudPace">--</b><span>配速</span></div>
+</div>
+
+<aside id="panel">
+  <div class="handle"><i></i></div>
+  <div class="panel-head">
+    <div style="flex:1">
+      <h1 id="panelTitle">我的轨迹</h1>
+      <div class="sub" id="panelSub">实时定位 · 轨迹可视化 · 一键成图</div>
+    </div>
+  </div>
+  <div class="tabs">
+    <button data-tab="tracks" class="active">轨迹</button>
+    <button data-tab="stats">统计</button>
     <button data-tab="settings">设置</button>
-  </nav>
+  </div>
   <div class="panes">
-    <section class="pane on" id="pane-tracks">
+
+    <!-- ===== 轨迹 ===== -->
+    <section class="pane active" id="pane-tracks">
       <div class="card">
-        <div class="card-t"><span id="recLabel">未在记录</span></div>
-        <div class="row"><button class="btn primary" id="btnRecMain" style="flex:1">开始记录</button><button class="btn" id="btnPause" style="flex:none;padding:0 12px">暂停</button><button class="btn danger" id="btnStop" style="flex:none;padding:0 12px">结束</button></div>
-        <div class="mini" style="margin-top:9px">记录时保持页面在前台，屏幕常亮会自动开启。</div>
+        <div class="card-t"><span>记录</span><span id="recHint" style="text-transform:none;letter-spacing:0">GPS 就绪</span></div>
+        <button class="rec-big idle" id="btnRecMain">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><circle cx="12" cy="12" r="7"/></svg>
+          <span id="recMainText">开始记录轨迹</span>
+        </button>
+        <div class="live-grid">
+          <div><b id="lvDist">0.00</b><span>公里</span></div>
+          <div><b id="lvTime">0:00</b><span>时长</span></div>
+          <div><b id="lvPace">--</b><span>配速</span></div>
+        </div>
+        <div class="hr"></div>
+        <div class="row">
+          <button class="btn ghost" id="btnPause" disabled>暂停</button>
+          <button class="btn ghost" id="btnStop" disabled>结束并保存</button>
+        </div>
       </div>
+
       <div class="card">
-        <div class="card-t"><span>轨迹列表</span><span id="trackCount"></span></div>
+        <div class="card-t"><span>轨迹列表</span><span id="trackCount" style="text-transform:none;letter-spacing:0">0 条</span></div>
         <div id="trackList"></div>
       </div>
+
       <div class="card">
         <div class="card-t"><span>导入轨迹</span></div>
         <div class="row">
-          <button class="btn" id="btnFile" style="flex:1">
+          <button class="btn" id="btnImport">
             <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 16V4m0 0L7 9m5-5l5 5"/><path d="M4 16v3a1 1 0 001 1h14a1 1 0 001-1v-3"/></svg>
             选择文件
           </button>
@@ -47,7 +84,13 @@
       </div>
       <input type="file" id="fileInput" accept=".gpx,.kml,.geojson,.json,.csv,.txt" multiple hidden>
     </section>
-    <section class="pane" id="pane-stats"><div id="statsBody"></div></section>
+
+    <!-- ===== 统计 ===== -->
+    <section class="pane" id="pane-stats">
+      <div id="statsBody"></div>
+    </section>
+
+    <!-- ===== 设置 ===== -->
     <section class="pane" id="pane-settings">
       <div class="card">
         <div class="card-t"><span>区域地图（框选导出）</span></div>
@@ -70,8 +113,14 @@
       </div>
       <div class="card">
         <div class="card-t"><span>导出选中轨迹</span></div>
-        <div class="row"><button class="btn primary" id="btnPng">生成轨迹图</button></div>
-        <div class="row" style="margin-top:8px"><button class="btn" id="btnGpx">GPX</button><button class="btn" id="btnGeo">GeoJSON</button><button class="btn" id="btnCsv">CSV</button></div>
+        <div class="row">
+          <button class="btn primary" id="btnPng">生成轨迹图</button>
+        </div>
+        <div class="row" style="margin-top:8px">
+          <button class="btn" id="btnGpx">GPX</button>
+          <button class="btn" id="btnGeo">GeoJSON</button>
+          <button class="btn" id="btnCsv">CSV</button>
+        </div>
         <div class="mini" style="margin-top:9px">「生成轨迹图」会输出一张 1600×1200 的 PNG，含底图、轨迹、公里刻度与数据面板。</div>
       </div>
       <div class="card">
@@ -99,28 +148,51 @@
         <div class="mini" style="margin-top:9px">轨迹保存在本机浏览器（localStorage），不会上传。</div>
       </div>
     </section>
+
   </div>
 </aside>
+
 <div id="fabCol">
-  <button class="fab sm" id="btnLocate" title="定位到我"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v3m0 14v3M2 12h3m14 0h3"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/></svg></button>
-  <button class="fab sm" id="btnPin" title="在地图上标点"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s7-6.2 7-11a7 7 0 10-14 0c0 4.8 7 11 7 11z"/><circle cx="12" cy="10" r="2.4"/></svg></button>
-  <button class="fab sm" id="btnLayer" title="图层"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l9 5-9 5-9-5 9-5z"/><path d="M3 13l9 5 9-5"/></svg></button>
-  <button class="fab" id="btnRecFab" title="开始 / 结束记录"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="3" fill="currentColor"/></svg></button>
+  <button class="fab sm" id="btnLocate" title="定位到我">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v3m0 14v3M2 12h3m14 0h3"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/></svg>
+  </button>
+  <button class="fab sm" id="btnPin" title="在地图上标点">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s7-6.2 7-11a7 7 0 10-14 0c0 4.8 7 11 7 11z"/><circle cx="12" cy="10" r="2.4"/></svg>
+  </button>
+  <button class="fab sm" id="btnLayer" title="图层">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l9 5-9 5-9-5 9-5z"/><path d="M3 13l9 5 9-5"/></svg>
+  </button>
+  <button class="fab rec" id="btnRecFab" title="开始/停止记录">
+    <svg viewBox="0 0 24 24" fill="currentColor" id="recFabIcon"><circle cx="12" cy="12" r="8"/></svg>
+  </button>
 </div>
+
 <div id="layerMenu"></div>
+<div id="toast"></div>
+<div id="areaHint">拖动地图移动选区，＋ / － 调范围，点心尺寸可手输</div>
 <div id="areaBar">
-  <button class="abar-btn" id="areaShape" title="切换形状">◇</button>
-  <div class="abar-mid">
-    <div id="areaSize" class="abar-size">800 m × 600 m</div>
-    <div id="areaSizeSub" class="abar-sub">选区范围 · 点此手输</div>
-  </div>
-  <button class="abar-btn" id="areaMinus" title="缩小">−</button>
-  <button class="abar-btn" id="areaPlus" title="放大">＋</button>
-  <button class="abar-btn" id="areaSizeBox" title="手动输入">✎</button>
-  <button class="abar-btn" id="areaCancel" title="取消">✕</button>
-  <button class="abar-go" id="areaGo">生成</button>
+  <button id="areaMinus" title="缩小">−</button>
+  <div class="sz" id="areaSizeBox" title="点击手动输入"><b id="areaSize">—</b><span id="areaSizeSub">选区范围</span></div>
+  <button id="areaPlus" title="放大">＋</button>
+  <button id="areaShape" title="切换形状">◇</button>
+  <button class="ok" id="areaGo">生成</button>
+  <button class="x" id="areaCancel" title="取消">✕</button>
 </div>
-<div id="areaHint" class="hint"></div>
+<div id="prog"><i></i></div>
+<div id="progTxt"></div>
+
+<div id="modalWrap">
+  <div class="modal">
+    <h3 id="mTitle">标题</h3>
+    <p id="mDesc"></p>
+    <div id="mField"></div>
+    <div class="acts">
+      <button class="btn ghost" id="mCancel">取消</button>
+      <button class="btn primary" id="mOk">确定</button>
+    </div>
+  </div>
+</div>
+
 <script src="https://fastly.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="app.js"></script>
 </body>
