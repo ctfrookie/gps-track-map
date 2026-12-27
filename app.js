@@ -10,7 +10,7 @@
 (async () => {
   const PARTS = ['app.part1.js', 'app.part2.js', 'app.part3.js'];
 
-  const PATCH = String.raw`
+  const PATCH = String.raw`;
 
 /* ===== 轨迹一键隐藏（补丁：轨迹列表卡片右上角的「全部隐藏 / 全部显示」） ===== */
 (function(){
