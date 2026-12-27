@@ -21,10 +21,10 @@ jobs:
       - name: 下载构建产物
         run: |
           set -eux
-          curl -fsSL -o app.part1.js "https://aka.doubaocdn.com/s/mOtS2VKGo7"
-          curl -fsSL -o app.part2.js "https://aka.doubaocdn.com/s/s16ech0DQM"
-          curl -fsSL -o app.part3.js "https://aka.doubaocdn.com/s/2gZSdUdHqL"
-          curl -fsSL -o app.part4.js "https://aka.doubaocdn.com/s/AU5q2yrWgr"
+          curl -fsSL -o app.part1.js "https://aka.doubaocdn.com/s/zhorl2PFpl"
+          curl -fsSL -o app.part2.js "https://aka.doubaocdn.com/s/xa99OOVwQ8"
+          curl -fsSL -o app.part3.js "https://aka.doubaocdn.com/s/DQcmpTV6tp"
+          curl -fsSL -o app.part4.js "https://aka.doubaocdn.com/s/EoqP9nzVER"
           wc -c app.part1.js app.part2.js app.part3.js app.part4.js
 
       - name: 拼接校验
@@ -40,9 +40,6 @@ jobs:
           git config user.name "site-sync"
           git config user.email "site-sync@users.noreply.github.com"
           git add app.part1.js app.part2.js app.part3.js app.part4.js
-          if git diff --cached --quiet; then
-            echo "already in sync"
-          else
-            git commit -m "chore(site): 同步站点脚本（定位去跳点版）"
-            git push
-          fi
+          if git diff --cached --quiet; then echo "无变化"; exit 0; fi
+          git commit -m "chore(site): 同步站点脚本（轨迹智能修复）"
+          git push

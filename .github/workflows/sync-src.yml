@@ -1,0 +1,44 @@
+name: sync-src
+
+# 一次性工具：把本地改过的 Java 源码同步到 android 分支（本地无 git 凭据，走 runner 下载再提交）。
+on:
+  workflow_dispatch:
+  push:
+    branches: [android]
+    paths:
+      - '.github/workflows/sync-src.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 下载源码
+        run: |
+          set -eux
+          D=android/app/src/main/java/io/github/ctfrookie/trackmap
+          curl -fsSL -o $D/MainActivity.java "https://aka.doubaocdn.com/s/rdWaw9Uw7g"
+          curl -fsSL -o $D/SaveBridge.java "https://aka.doubaocdn.com/s/YDpo8TlPdo"
+          curl -fsSL -o $D/LocationService.java "https://aka.doubaocdn.com/s/XSeqLyEno9"
+          curl -fsSL -o $D/LocationBus.java "https://aka.doubaocdn.com/s/PvTmDHrSSg"
+
+      - name: 校验
+        run: |
+          set -e
+          D=android/app/src/main/java/io/github/ctfrookie/trackmap
+          md5sum $D/*.java
+          grep -c "MAX_FIX_AGE_MS" $D/LocationService.java
+
+      - name: 提交
+        run: |
+          set -e
+          git config user.name "site-sync"
+          git config user.email "site-sync@users.noreply.github.com"
+          git add android/app/src/main/java
+          if git diff --cached --quiet; then echo "无变化"; exit 0; fi
+          git commit -m "chore(android): 同步原生采点过滤源码（v1.6）"
+          git push
