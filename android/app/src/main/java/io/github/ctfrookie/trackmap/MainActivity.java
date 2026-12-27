@@ -5,7 +5,9 @@ import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.location.Location;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.view.KeyEvent;
 import android.webkit.GeolocationPermissions;
@@ -19,25 +21,32 @@ import android.widget.Toast;
 
 import androidx.webkit.WebViewAssetLoader;
 
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.util.Locale;
+
 /**
  * 轨迹地图 Android 壳：一个 WebView 装仓库里的静态站点。
  *
  * 关键点：
  * 1) 站点通过 WebViewAssetLoader 以 https://appassets.androidplatform.net 提供，
  *    这是「安全上下文」，浏览器才肯给定位权限（file:// 永远不行）。
- * 2) geolocation 弹窗由 WebChromeClient 接管，先向系统申请运行时权限，再回填 callback。
- * 3) 站点里 localStorage 存轨迹，domStorageEnabled 必须开，否则每次启动轨迹全丢。
+ * 2) 页面加载完后注入 assets/inject.js：接管导出下载（blob: → 原生落盘）和 geolocation
+ *    （改为前台服务供点，锁屏也能记录）。
+ * 3) 页面里 localStorage 存轨迹，domStorageEnabled 必须开。
  */
-public class MainActivity extends Activity {
+public class MainActivity extends Activity implements LocationBus.Listener {
 
-    /** appassets.androidplatform.net 是 WebViewAssetLoader 的保留域名，恒为 https */
     private static final String START_URL =
             "https://appassets.androidplatform.net/assets/index.html";
-    private static final int REQ_LOCATION = 4001;
+    private static final int REQ_PERM = 4001;
 
     private WebView web;
-    private GeolocationPermissions.Callback pendingCallback;
-    private String pendingOrigin;
+    private SaveBridge bridge;
+    private String injectJs;
+    private boolean pendingNativeStart;
+    private GeolocationPermissions.Callback pendingGeo;
+    private String pendingGeoOrigin;
 
     @SuppressLint("SetJavaScriptEnabled")
     @Override
@@ -49,13 +58,18 @@ public class MainActivity extends Activity {
 
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
-        s.setDomStorageEnabled(true);          // localStorage：轨迹、配置、标点都靠它
+        s.setDomStorageEnabled(true);
         s.setDatabaseEnabled(true);
-        s.setGeolocationEnabled(true);         // 老 API 仍然有效，别漏
-        s.setAllowFileAccess(false);           // 不需要读本地文件，关掉更安全
+        s.setGeolocationEnabled(true);
+        s.setAllowFileAccess(false);
         s.setAllowContentAccess(false);
         s.setMediaPlaybackRequiresUserGesture(false);
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+
+        bridge = new SaveBridge(this);
+        web.addJavascriptInterface(bridge, "AndroidBridge");
+
+        injectJs = readAsset("inject.js");
 
         final WebViewAssetLoader assetLoader = new WebViewAssetLoader.Builder()
                 .addPathHandler("/assets/", new WebViewAssetLoader.AssetsPathHandler(this))
@@ -78,7 +92,10 @@ public class MainActivity extends Activity {
 
             @Override
             public void onPageFinished(WebView view, String url) {
-                // WebView 不处理 target="_blank"，把它摘掉，点击后走上面的 shouldOverrideUrlLoading
+                if (injectJs != null && !injectJs.isEmpty()) {
+                    view.evaluateJavascript(injectJs, null);
+                }
+                // WebView 不处理 target="_blank"，摘掉后点击会走 shouldOverrideUrlLoading
                 view.evaluateJavascript(
                         "(function(){var a=document.querySelectorAll('a[target=_blank]');" +
                         "for(var i=0;i<a.length;i++)a[i].removeAttribute('target');})()", null);
@@ -93,13 +110,9 @@ public class MainActivity extends Activity {
                     callback.invoke(origin, true, true);
                     return;
                 }
-                // 系统权限还没给：先记下 callback，等用户点完系统弹窗再回填
-                pendingCallback = callback;
-                pendingOrigin = origin;
-                requestPermissions(new String[]{
-                        Manifest.permission.ACCESS_FINE_LOCATION,
-                        Manifest.permission.ACCESS_COARSE_LOCATION
-                }, REQ_LOCATION);
+                pendingGeo = callback;
+                pendingGeoOrigin = origin;
+                requestAppPermissions();
             }
         });
 
@@ -110,15 +123,44 @@ public class MainActivity extends Activity {
         }
     }
 
+    /* ==================== 注入 / 权限 ==================== */
+
+    private String readAsset(String name) {
+        try (InputStream in = getAssets().open(name)) {
+            ByteArrayOutputStream bos = new ByteArrayOutputStream();
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = in.read(buf)) > 0) bos.write(buf, 0, n);
+            return bos.toString("UTF-8");
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
     private boolean hasLocationPermission() {
         return checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
                 || checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED;
     }
 
+    private void requestAppPermissions() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            requestPermissions(new String[]{
+                    Manifest.permission.ACCESS_FINE_LOCATION,
+                    Manifest.permission.ACCESS_COARSE_LOCATION,
+                    Manifest.permission.POST_NOTIFICATIONS
+            }, REQ_PERM);
+        } else {
+            requestPermissions(new String[]{
+                    Manifest.permission.ACCESS_FINE_LOCATION,
+                    Manifest.permission.ACCESS_COARSE_LOCATION
+            }, REQ_PERM);
+        }
+    }
+
     @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
-        if (requestCode != REQ_LOCATION) return;
+        if (requestCode != REQ_PERM) return;
 
         boolean granted = false;
         for (int r : grantResults) {
@@ -127,15 +169,88 @@ public class MainActivity extends Activity {
                 break;
             }
         }
-        if (pendingCallback != null) {
-            // retain=true：让 WebView 记住这个 origin 的决定，避免每次定位都再问一遍
-            pendingCallback.invoke(pendingOrigin, granted, true);
-            pendingCallback = null;
-            pendingOrigin = null;
+
+        if (pendingGeo != null) {
+            pendingGeo.invoke(pendingGeoOrigin, granted, true);
+            pendingGeo = null;
+            pendingGeoOrigin = null;
         }
-        if (!granted) {
+
+        if (granted) {
+            if (pendingNativeStart) {
+                pendingNativeStart = false;
+                startLocationService();
+            }
+        } else {
+            pendingNativeStart = false;
             Toast.makeText(this, R.string.need_location, Toast.LENGTH_LONG).show();
+            notifyPage("window.__trackmapErr && window.__trackmapErr(1,'定位权限被拒绝')");
         }
+    }
+
+    /* ==================== 原生定位（前台服务） ==================== */
+
+    /** 由 inject.js 调用；返回 true 表示页面走原生定位 */
+    boolean startNativeTracking(String optsJson) {
+        if (!hasLocationPermission()) {
+            pendingNativeStart = true;
+            runOnUiThread(this::requestAppPermissions);
+            return true;   // 权限给完就有点，页面不需要退回 WebView 定位
+        }
+        runOnUiThread(this::startLocationService);
+        return true;
+    }
+
+    void stopNativeTracking() {
+        runOnUiThread(() -> {
+            try {
+                stopService(LocationService.startIntent(this));
+            } catch (Exception ignored) {
+            }
+        });
+    }
+
+    private void startLocationService() {
+        if (!hasLocationPermission()) return;
+        Intent i = LocationService.startIntent(this);
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                startForegroundService(i);
+            } else {
+                startService(i);
+            }
+        } catch (Exception e) {
+            Toast.makeText(this, "启动后台定位失败：" + e.getMessage(), Toast.LENGTH_LONG).show();
+        }
+    }
+
+    @Override
+    public void onLocation(Location loc) {
+        if (web == null || loc == null) return;
+        String alt = loc.hasAltitude() ? String.format(Locale.US, "%.2f", loc.getAltitude()) : "null";
+        String speed = loc.hasSpeed() ? String.format(Locale.US, "%.3f", loc.getSpeed()) : "null";
+        String heading = loc.hasBearing() ? String.format(Locale.US, "%.1f", loc.getBearing()) : "null";
+        String js = String.format(Locale.US,
+                "window.__trackmapPos && window.__trackmapPos(JSON.stringify({" +
+                        "lat:%.7f,lng:%.7f,acc:%.1f,alt:%s,speed:%s,heading:%s,ts:%d}))",
+                loc.getLatitude(), loc.getLongitude(), (double) loc.getAccuracy(),
+                alt, speed, heading, loc.getTime());
+        web.evaluateJavascript(js, null);
+    }
+
+    void notifyPage(String js) {
+        if (web == null) return;
+        runOnUiThread(() -> {
+            if (web != null) web.evaluateJavascript(js, null);
+        });
+    }
+
+    /* ==================== 生命周期 ==================== */
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        LocationBus.set(this);
     }
 
     private void openExternal(Uri uri) {
@@ -163,7 +278,13 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        LocationBus.clear(this);
+        try {
+            stopService(LocationService.startIntent(this));
+        } catch (Exception ignored) {
+        }
         if (web != null) {
+            web.removeJavascriptInterface("AndroidBridge");
             web.setWebChromeClient(null);
             web.setWebViewClient(null);
             web.destroy();
