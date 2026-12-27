@@ -1,0 +1,71 @@
+plugins {
+    id 'com.android.application'
+}
+
+// 站点文件放在仓库根目录（index.html / style.css / app.js / app.part*.js），
+// 构建时复制进 assets，分支里不再存第二份 300 KB 的重复代码。
+def repoRoot = rootProject.projectDir.parentFile
+def webAssetsDir = layout.buildDirectory.dir('generated/web-assets')
+
+tasks.register('syncWebAssets', Sync) {
+    group = 'build'
+    description = '把仓库根目录的站点文件复制到 assets'
+    from(repoRoot) {
+        include 'index.html', 'style.css', 'app.js',
+                'app.part1.js', 'app.part2.js', 'app.part3.js'
+    }
+    into webAssetsDir
+    doFirst {
+        if (!new File(repoRoot, 'index.html').exists()) {
+            throw new GradleException("找不到 ${repoRoot}/index.html —— 请在包含 index.html 的仓库根目录下构建（android/ 不能单独拷出去）")
+        }
+    }
+}
+
+android {
+    namespace 'io.github.ctfrookie.trackmap'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'io.github.ctfrookie.trackmap'
+        minSdk 24
+        targetSdk 34
+        versionCode 1
+        versionName '1.0'
+    }
+
+    sourceSets {
+        main {
+            // src/main/assets 里只放 App 自己的资源，站点文件由 syncWebAssets 生成
+            assets.srcDirs = ['src/main/assets', webAssetsDir]
+        }
+    }
+
+    buildTypes {
+        debug {
+            applicationIdSuffix '.debug'
+            versionNameSuffix '-debug'
+        }
+        release {
+            minifyEnabled false
+            shrinkResources false
+            // 自签名：用 debug 签名，assembleRelease 出来的 APK 可直接侧载安装
+            signingConfig signingConfigs.debug
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    packaging {
+        resources.excludes += ['META-INF/*.kotlin_module']
+    }
+}
+
+tasks.named('preBuild').configure { dependsOn 'syncWebAssets' }
+
+dependencies {
+    implementation 'androidx.webkit:webkit:1.11.0'
+}

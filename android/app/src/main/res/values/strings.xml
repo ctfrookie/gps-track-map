@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">轨迹地图</string>
+    <string name="need_location">定位权限被拒绝，无法记录轨迹。请在系统设置里为本应用开启位置权限。</string>
+    <string name="open_failed">没有可打开该链接的应用</string>
+</resources>
