@@ -19,8 +19,13 @@ android/
 │   ├── build.gradle           构建前自动把仓库根目录的站点文件复制进 assets
 │   └── src/main/
 │       ├── AndroidManifest.xml
-│       ├── java/io/github/ctfrookie/trackmap/MainActivity.java
-│       └── res/values/strings.xml
+│       ├── assets/inject.js   注入页面的桥接脚本（导出下载 + 原生定位接管）
+│       ├── java/io/github/ctfrookie/trackmap/
+│       │   ├── MainActivity.java      WebView 宿主、权限、注入
+│       │   ├── SaveBridge.java        JS ↔ 原生的分片落盘桥
+│       │   ├── LocationBus.java       服务 → 界面的定位事件总线
+│       │   └── LocationService.java   前台服务，锁屏也能连续采点
+│       └── res/                       图标（自适应 + 通知栏小图标）、strings
 └── README.md
 ```
 
@@ -35,8 +40,22 @@ android/
 | 轨迹关掉 App 就没了 | `setDomStorageEnabled(true)`，站点用 localStorage 存轨迹 |
 | 站点里有 `target="_blank"` 的外链（GitHub 入口） | 页面加载完摘掉 `target`，点击时 `shouldOverrideUrlLoading` 交给系统浏览器 |
 | 返回键直接退出 | `canGoBack()` 优先 `goBack()` |
+| 锁屏 / 切后台后 JS 定时器被节流，轨迹断掉 | `LocationService` 前台服务（`foregroundServiceType="location"`）+ 原生 `LocationManager`，同时订阅 GPS 与 NETWORK，1 s / 0 m；采到的点经 `LocationBus` 回到界面，用 `evaluateJavascript` 调 `window.__trackmapPos(...)` 喂给页面 |
+| `navigator.geolocation` 还是走 WebView 自己的实现 | `inject.js` 覆写 `watchPosition` / `clearWatch` / `getCurrentPosition`：第一个 watcher 出现时调 `AndroidBridge.startTracking()` 起服务，watcher 全清后 `stopTracking()` 停服务；原生不可用时自动退回浏览器实现 |
+| WebView 里点「导出」没反应（`blob:` 下载被吞） | `inject.js` 同时拦 `HTMLAnchorElement.prototype.click`（页面是程序化 `a.click()`）和 `document` 捕获阶段点击；`blob:` 用 XHR 取回、`data:` 自行解码，按 192 KB 切片转 base64 → `AndroidBridge.beginSave/writeChunk/finishSave` 跨桥落盘 |
 
-清单里声明了 `INTERNET`、`ACCESS_FINE_LOCATION`、`ACCESS_COARSE_LOCATION`，并 `usesCleartextTraffic="false"`（底图与 CDN 全是 https）。
+清单里声明了 `INTERNET`、`ACCESS_NETWORK_STATE`、`ACCESS_FINE_LOCATION`、`ACCESS_COARSE_LOCATION`、`FOREGROUND_SERVICE`、`FOREGROUND_SERVICE_LOCATION`、`POST_NOTIFICATIONS`，并 `usesCleartextTraffic="false"`（底图与 CDN 全是 https）。
+
+### 导出文件落在哪
+
+- Android 10（API 29）及以上：写入公共「下载」目录（`MediaStore.Downloads`，`RELATIVE_PATH=DIRECTORY_DOWNLOADS`，`IS_PENDING` 两步提交），**不需要存储权限**，文件管理器 / 相册里直接能看到，保存完有 Toast 提示路径
+- 失败或 Android 9 及以下：退回 App 私有目录 `Android/data/io.github.ctfrookie.trackmap/files/Download/`
+
+## 定位权限与前台服务
+
+- 首次进入页面请求定位时，`onGeolocationPermissionsShowPrompt` 触发系统权限弹窗；Android 13+ 同时申请通知权限（前台服务的常驻通知需要它）
+- 权限授予后才启动前台服务，通知渠道 `tracking`（低重要性、静音）；拒绝则在页面 Toast 提示并回调定位错误
+- 记录过程中通知栏常驻「正在记录轨迹」，方便随时确认服务在跑；App 被划掉或 `onDestroy` 时服务会停
 
 ## 构建
 
@@ -91,7 +110,13 @@ cd android && gradle assembleDebug
 
 ## 已知限制
 
-- **锁屏 / 切到后台后轨迹会断**：WebView 的 JS 定时器被系统节流，`watchPosition` 不再稳定回调。真要后台连续记录，得加前台服务（`FOREGROUND_SERVICE_LOCATION`）+ 原生 `LocationManager`/`FusedLocationProvider` 采点再喂给页面，这一版没做
+- 前台服务保住了「采点不中断」，但点要回到页面里才写进 localStorage：**界面被系统杀掉时最后几秒的点可能丢**，重新打开 App 后继续记录（轨迹本身存在 localStorage 里，没丢）
+- 部分国产 ROM（MIUI / EMUI / ColorOS）默认限制后台运行，需要手动给 App 开「自启动」「后台运行不受限」，否则锁屏久一点仍可能被冻结
 - 定位精度取决于系统定位源（Wi-Fi/基站/GPS），室内第一次定位可能较慢
 - 页面右上角的 GitHub 图标会跳系统浏览器；其余交互都在 App 内
-- 没有做深色状态栏沉浸、应用图标等视觉打磨，默认用系统图标
+
+## 应用图标
+
+- 自适应图标：`res/drawable/ic_launcher_foreground.xml`（绿色轨迹折线 + 红起点 + 青终点）+ `values/colors.xml` 里的 `#0B0F18` 底色，`mipmap-anydpi-v26/` 下提供 `ic_launcher` / `ic_launcher_round`，并带 `monochrome`（Android 13+ 主题图标）
+- Android 7.x（API 24–25）不支持自适应图标，回退到 `res/mipmap/ic_launcher.xml` 的深色圆形版本
+- 通知栏小图标 `res/drawable/ic_stat_track.xml` 是纯白剪影（系统会强制染色，带颜色会显示成灰块）
