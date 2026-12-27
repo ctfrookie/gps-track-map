@@ -16,6 +16,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
+import android.os.SystemClock;
 
 /**
  * 前台定位服务：让「记录轨迹」在锁屏 / 切后台时还能连续采点。
@@ -33,9 +34,16 @@ public class LocationService extends Service implements LocationListener {
     private static final int NOTI_ID = 4210;
     private static final long POLL_MS = 5000L;
 
+    private static final long MAX_FIX_AGE_MS = 10000L;    // 超过 10 s 的缓存点不采
+    private static final long GPS_TRUST_MS = 30000L;      // 30 s 内有可用 GPS 点就压下网络点
+    private static final float GPS_TRUST_ACC = 80f;
+
     private LocationManager lm;
     private boolean gpsOn;
     private boolean netOn;
+    private long lastPublishedTime = 0L;                   // 已发出去的最新定位时间，防乱序/重复
+    private long lastGpsMs = 0L;
+    private float lastGpsAcc = 9999f;
 
     private final Handler worker = new Handler(Looper.getMainLooper());
     private final Runnable poll = new Runnable() {
@@ -154,9 +162,41 @@ public class LocationService extends Service implements LocationListener {
     private void lastKnown(String provider) {
         try {
             Location last = lm.getLastKnownLocation(provider);
-            if (last != null) LocationBus.publish(last);
+            publish(last);                                 // 走同一套过滤：太旧的点不采
         } catch (SecurityException | IllegalArgumentException ignored) {
         }
+    }
+
+    /**
+     * 采点总闸。Android 的 LocationManager 会把 GPS 与 NETWORK 两个 provider 的点混在一起，
+     * 还可能吐出几小时前的缓存点；不在这里挡住，页面就会画出「乱跳」的折线。
+     */
+    private void publish(Location loc) {
+        if (!usable(loc)) return;
+        lastPublishedTime = loc.getTime();
+        if (LocationManager.GPS_PROVIDER.equals(loc.getProvider())) {
+            lastGpsMs = System.currentTimeMillis();
+            lastGpsAcc = loc.hasAccuracy() ? loc.getAccuracy() : 9999f;
+        }
+        LocationBus.publish(loc);
+    }
+
+    private boolean usable(Location loc) {
+        if (loc == null) return false;
+        if (loc.getTime() <= lastPublishedTime) return false;              // 乱序 / 重复帧
+
+        long ageMs = SystemClock.elapsedRealtimeNanos() / 1000000L
+                - loc.getElapsedRealtimeNanos() / 1000000L;
+        if (ageMs > MAX_FIX_AGE_MS) return false;                          // 缓存旧点
+
+        boolean gps = LocationManager.GPS_PROVIDER.equals(loc.getProvider());
+        if (!gps) {
+            boolean gpsTrusted = System.currentTimeMillis() - lastGpsMs < GPS_TRUST_MS
+                    && lastGpsAcc <= GPS_TRUST_ACC;
+            if (gpsTrusted) return false;                                  // GPS 正准，网络点别插进来
+            if (loc.hasAccuracy() && loc.getAccuracy() > 300f) return false; // 粗到没意义
+        }
+        return true;
     }
 
     private void stopUpdates() {
@@ -170,7 +210,7 @@ public class LocationService extends Service implements LocationListener {
 
     @Override
     public void onLocationChanged(Location location) {
-        if (location != null) LocationBus.publish(location);
+        publish(location);
     }
 
     @Override

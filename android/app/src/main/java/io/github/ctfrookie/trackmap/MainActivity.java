@@ -238,11 +238,12 @@ public class MainActivity extends Activity implements LocationBus.Listener {
         String alt = loc.hasAltitude() ? String.format(Locale.US, "%.2f", loc.getAltitude()) : "null";
         String speed = loc.hasSpeed() ? String.format(Locale.US, "%.3f", loc.getSpeed()) : "null";
         String heading = loc.hasBearing() ? String.format(Locale.US, "%.1f", loc.getBearing()) : "null";
+        String src = loc.getProvider() == null ? "?" : loc.getProvider();
         String js = String.format(Locale.US,
                 "window.__trackmapPos && window.__trackmapPos(JSON.stringify({" +
-                        "lat:%.7f,lng:%.7f,acc:%.1f,alt:%s,speed:%s,heading:%s,ts:%d}))",
+                        "lat:%.7f,lng:%.7f,acc:%.1f,alt:%s,speed:%s,heading:%s,ts:%d,src:\"%s\"}))",
                 loc.getLatitude(), loc.getLongitude(), (double) loc.getAccuracy(),
-                alt, speed, heading, loc.getTime());
+                alt, speed, heading, loc.getTime(), src);
         web.evaluateJavascript(js, null);
     }
 
