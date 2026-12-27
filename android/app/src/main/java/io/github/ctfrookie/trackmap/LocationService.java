@@ -13,12 +13,16 @@ import android.location.LocationListener;
 import android.location.LocationManager;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 
 /**
  * 前台定位服务：让「记录轨迹」在锁屏 / 切后台时还能连续采点。
  * 采到的点经 LocationBus 交给 MainActivity，再 evaluateJavascript 喂给页面。
+ *
+ * 关键：系统定位开关（GPS / 位置信息）可能在服务起来之后才被打开，
+ * 所以不能只在启动时判断一次 provider，而是每 5 秒巡检一轮（ensureUpdates）。
  */
 public class LocationService extends Service implements LocationListener {
 
@@ -27,8 +31,20 @@ public class LocationService extends Service implements LocationListener {
 
     private static final String CHANNEL_ID = "tracking";
     private static final int NOTI_ID = 4210;
+    private static final long POLL_MS = 5000L;
 
     private LocationManager lm;
+    private boolean gpsOn;
+    private boolean netOn;
+
+    private final Handler worker = new Handler(Looper.getMainLooper());
+    private final Runnable poll = new Runnable() {
+        @Override
+        public void run() {
+            ensureUpdates();
+            worker.postDelayed(this, POLL_MS);
+        }
+    };
 
     static Intent startIntent(Context ctx) {
         return new Intent(ctx, LocationService.class).setAction(ACTION_START);
@@ -48,7 +64,9 @@ public class LocationService extends Service implements LocationListener {
         }
 
         startInForeground();
-        startUpdates();
+        ensureUpdates();
+        worker.removeCallbacks(poll);
+        worker.postDelayed(poll, POLL_MS);
         return START_STICKY;
     }
 
@@ -89,26 +107,48 @@ public class LocationService extends Service implements LocationListener {
         }
     }
 
-    private void startUpdates() {
-        if (lm != null) return;
-        lm = (LocationManager) getSystemService(LOCATION_SERVICE);
+    /**
+     * 按当前 provider 的开关状态对齐订阅关系。
+     * 开关状态和上一次一致就什么都不做，所以每 5 秒调一次也不费电。
+     */
+    private void ensureUpdates() {
+        if (lm == null) lm = (LocationManager) getSystemService(LOCATION_SERVICE);
         if (lm == null) return;
+
+        boolean gpsEnabled = false, netEnabled = false;
         try {
-            if (lm.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
+            gpsEnabled = lm.isProviderEnabled(LocationManager.GPS_PROVIDER);
+        } catch (Exception ignored) {
+        }
+        try {
+            netEnabled = lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER);
+        } catch (Exception ignored) {
+        }
+
+        if (gpsEnabled == gpsOn && netEnabled == netOn) return;
+
+        try { lm.removeUpdates(this); } catch (Exception ignored) {}
+        gpsOn = false;
+        netOn = false;
+
+        if (gpsEnabled) {
+            try {
                 lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f, this, Looper.getMainLooper());
-            } else {
-                lastKnown(LocationManager.GPS_PROVIDER);
+                gpsOn = true;
+            } catch (SecurityException | IllegalArgumentException ignored) {
             }
-        } catch (SecurityException | IllegalArgumentException ignored) {
         }
-        try {
-            if (lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
+        if (netEnabled) {
+            try {
                 lm.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 1000L, 0f, this, Looper.getMainLooper());
-            } else {
-                lastKnown(LocationManager.NETWORK_PROVIDER);
+                netOn = true;
+            } catch (SecurityException | IllegalArgumentException ignored) {
             }
-        } catch (SecurityException | IllegalArgumentException ignored) {
         }
+
+        // 刚打开开关时先拿一个已知点，别让页面空等第一帧
+        if (gpsOn) lastKnown(LocationManager.GPS_PROVIDER);
+        if (netOn) lastKnown(LocationManager.NETWORK_PROVIDER);
     }
 
     private void lastKnown(String provider) {
@@ -120,10 +160,12 @@ public class LocationService extends Service implements LocationListener {
     }
 
     private void stopUpdates() {
+        worker.removeCallbacks(poll);
         if (lm != null) {
             try { lm.removeUpdates(this); } catch (Exception ignored) {}
-            lm = null;
         }
+        gpsOn = false;
+        netOn = false;
     }
 
     @Override
@@ -133,12 +175,12 @@ public class LocationService extends Service implements LocationListener {
 
     @Override
     public void onProviderEnabled(String provider) {
-        stopUpdates();
-        startUpdates();
+        ensureUpdates();
     }
 
     @Override
     public void onProviderDisabled(String provider) {
+        ensureUpdates();
     }
 
     @Override

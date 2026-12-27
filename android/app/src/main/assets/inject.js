@@ -149,14 +149,30 @@
       }
     };
 
+    var lastStartJson = null;
+
+    // 权限 / 系统定位开关是后来才打开的：回到前台时由原生调这个，把订阅重新拉起来
+    window.__trackmapRetry = function () {
+      var n = Object.keys(watchers).length;
+      try {
+        B.startTracking(lastStartJson || '{}');
+      } catch (e) {
+        return false;
+      }
+      nativeOn = true;
+      if (lastFix) dispatch(JSON.stringify(lastFix));   // 先补一帧，页面立刻有坐标
+      return n > 0;
+    };
+
     geo.watchPosition = function (ok, err, opt) {
       var started = false;
+      lastStartJson = JSON.stringify({
+        enableHighAccuracy: !!(opt && opt.enableHighAccuracy),
+        timeout: (opt && opt.timeout) || 15000,
+        maximumAge: (opt && opt.maximumAge) || 0
+      });
       try {
-        started = B.startTracking(JSON.stringify({
-          enableHighAccuracy: !!(opt && opt.enableHighAccuracy),
-          timeout: (opt && opt.timeout) || 15000,
-          maximumAge: (opt && opt.maximumAge) || 0
-        }));
+        started = B.startTracking(lastStartJson);
       } catch (e) { started = false; }
 
       if (started === false) {
