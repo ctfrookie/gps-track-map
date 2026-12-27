@@ -1,16 +1,16 @@
 /* 轨迹地图 · 应用入口
  *
  * app 逻辑体积较大，按代码顺序切成 app.part1~4.js 四段提交（便于 diff 与增量更新）。
- * 这里按顺序取回三段文本、原样拼接后执行；拼接结果与单文件构建产物完全一致。
+ * 这里按顺序取回四段文本、原样拼接后执行；拼接结果与单文件构建产物完全一致。
  * 离线/本地 file:// 打开时 fetch 不可用，请用 http 静态服务或直接访问 GitHub Pages。
  *
- * PATCH：轨迹一键隐藏。补丁必须插在应用闭包体内（三段拼起来是一个 IIFE），
+ * PATCH：轨迹一键隐藏。补丁必须插在应用闭包体内（四段拼起来是一个 IIFE），
  * 这样才能直接读轨迹数组与渲染函数；插在闭包外拿不到。
  */
 (async () => {
   const PARTS = ['app.part1.js', 'app.part2.js', 'app.part3.js', 'app.part4.js'];
 
-  const PATCH = String.raw`
+  const PATCH = String.raw`;
 
 /* ===== 轨迹一键隐藏（补丁：轨迹列表卡片右上角的「全部隐藏 / 全部显示」） ===== */
 (function(){
