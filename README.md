@@ -4,6 +4,8 @@
 
 开源地址：<https://github.com/ctfrookie/gps-track-map> —— 页面右上角的 GitHub 图标、设置页「关于 / 开源」卡片都会跳到这个仓库。
 
+> **安卓 App**：切到 `android` 分支，里面是一个 WebView 壳（定位权限接管 + 安全上下文），推送即由 GitHub Actions 自动出 APK，构建与限制见 `android/README.md`。
+
 > 部署默认只监听 `127.0.0.1`：**要给别人访问必须套一层 HTTPS 反向代理**，否则浏览器不给定位权限（详见「反向代理与 HTTPS」）。
 
 ## 功能
