@@ -11,8 +11,7 @@ tasks.register('syncWebAssets', Sync) {
     group = 'build'
     description = '把仓库根目录的站点文件复制到 assets'
     from(repoRoot) {
-        include 'index.html', 'style.css', 'app.js',
-                'app.part1.js', 'app.part2.js', 'app.part3.js'
+        include 'index.html', 'style.css', 'app.js', 'app.part*.js'
     }
     into webAssetsDir
     doFirst {

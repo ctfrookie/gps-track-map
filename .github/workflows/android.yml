@@ -20,6 +20,15 @@ jobs:
         with:
           gradle-version: '8.7'
 
+      # 站点文件（index.html / style.css / app.js / app.part*.js）以 main 分支为准，
+      # 避免 android 分支里的副本与网页版脱节（例如脚本分段数变了导致加载失败）。
+      - name: 同步站点文件（以 main 为准）
+        run: |
+          git fetch --depth=1 origin main
+          git checkout origin/main -- index.html style.css app.js README.md
+          git checkout origin/main -- 'app.part*.js' || true
+          ls -l index.html style.css app.js app.part*.js
+
       - name: Build debug APK
         working-directory: android
         run: gradle --no-daemon assembleDebug
