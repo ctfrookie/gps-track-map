@@ -34,6 +34,8 @@ import java.util.Locale;
  * 2) 页面加载完后注入 assets/inject.js：接管导出下载（blob: → 原生落盘）和 geolocation
  *    （改为前台服务供点，锁屏也能记录）。
  * 3) 页面里 localStorage 存轨迹，domStorageEnabled 必须开。
+ * 4) 权限与系统定位开关都可能在「页面已经开录」之后才被打开：onResume 里补一次自动重试，
+ *    服务内部还有 5 秒一轮的 provider 巡检，见 LocationService.ensureUpdates()。
  */
 public class MainActivity extends Activity implements LocationBus.Listener {
 
@@ -45,6 +47,9 @@ public class MainActivity extends Activity implements LocationBus.Listener {
     private SaveBridge bridge;
     private String injectJs;
     private boolean pendingNativeStart;
+    /** 页面是否想要定位（点了开始记录）。用来在回到前台时决定要不要自动补启动。 */
+    private volatile boolean wantTracking;
+    private long lastPermAsk;
     private GeolocationPermissions.Callback pendingGeo;
     private String pendingGeoOrigin;
 
@@ -143,6 +148,7 @@ public class MainActivity extends Activity implements LocationBus.Listener {
     }
 
     private void requestAppPermissions() {
+        lastPermAsk = System.currentTimeMillis();
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             requestPermissions(new String[]{
                     Manifest.permission.ACCESS_FINE_LOCATION,
@@ -171,16 +177,16 @@ public class MainActivity extends Activity implements LocationBus.Listener {
         }
 
         if (pendingGeo != null) {
-            pendingGeo.invoke(pendingGeoOrigin, granted, true);
+            // 拒绝时不要 retain，否则 WebView 会把这个来源永久记住为「拒绝」
+            pendingGeo.invoke(pendingGeoOrigin, granted, granted);
             pendingGeo = null;
             pendingGeoOrigin = null;
         }
 
         if (granted) {
-            if (pendingNativeStart) {
-                pendingNativeStart = false;
-                startLocationService();
-            }
+            if (wantTracking || pendingNativeStart) startLocationService();
+            pendingNativeStart = false;
+            notifyPage("window.__trackmapRetry && window.__trackmapRetry()");
         } else {
             pendingNativeStart = false;
             Toast.makeText(this, R.string.need_location, Toast.LENGTH_LONG).show();
@@ -192,6 +198,7 @@ public class MainActivity extends Activity implements LocationBus.Listener {
 
     /** 由 inject.js 调用；返回 true 表示页面走原生定位 */
     boolean startNativeTracking(String optsJson) {
+        wantTracking = true;
         if (!hasLocationPermission()) {
             pendingNativeStart = true;
             runOnUiThread(this::requestAppPermissions);
@@ -202,6 +209,7 @@ public class MainActivity extends Activity implements LocationBus.Listener {
     }
 
     void stopNativeTracking() {
+        wantTracking = false;
         runOnUiThread(() -> {
             try {
                 stopService(LocationService.startIntent(this));
@@ -251,6 +259,22 @@ public class MainActivity extends Activity implements LocationBus.Listener {
     protected void onStart() {
         super.onStart();
         LocationBus.set(this);
+    }
+
+    /**
+     * 用户去系统设置里打开定位 / 授权后回到应用：页面可能还在等点，这里自动补一次，
+     * 不必重启应用。刚弹过权限框（1.5 s 内）就不重复弹，避免来回切界面刷弹窗。
+     */
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (!wantTracking) return;
+        if (hasLocationPermission()) {
+            startLocationService();
+            notifyPage("window.__trackmapRetry && window.__trackmapRetry()");
+        } else if (System.currentTimeMillis() - lastPermAsk > 1500) {
+            requestAppPermissions();
+        }
     }
 
     private void openExternal(Uri uri) {
