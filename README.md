@@ -4,7 +4,14 @@
 
 开源地址：<https://github.com/ctfrookie/gps-track-map> —— 页面右上角的 GitHub 图标、设置页「关于 / 开源」卡片都会跳到这个仓库。
 
-> **安卓 App**：切到 `android` 分支，里面是一个 WebView 壳（定位权限接管 + 安全上下文），推送即由 GitHub Actions 自动出 APK，构建与限制见 `android/README.md`。
+> **安卓 App**：切到 `android` 分支，里面是一个 WebView 壳（定位权限接管 + 安全上下文 + 前台服务），推送即由 GitHub Actions 自动出 APK，构建与限制见 `android/README.md`。
+> 两个分支的站点脚本（`app.js` 与 `app.part1~4.js`）保持同一份内容；`android` 分支的 Actions 会先从 `main` 检出这些文件再打包，避免副本脱节导致 APK 里跑旧页面。本地在 `android` 分支直接构建时，先执行：
+>
+> ```bash
+> git fetch --depth=1 origin main
+> git checkout origin/main -- index.html style.css app.js app.part1*.js
+> cd android && gradle assembleRelease
+> ```
 
 > 部署默认只监听 `127.0.0.1`：**要给别人访问必须套一层 HTTPS 反向代理**，否则浏览器不给定位权限（详见「反向代理与 HTTPS」）。
 
@@ -16,6 +23,7 @@
 - 轨迹本地保存（localStorage），支持重命名 / 隐藏 / 删除
 - 统计面板：距离、时长、配速、最高速、爬升、点数、每公里配速条
 - 速度着色（6 档）、公里刻度标记、起点/终点标注
+- 可一键「全部隐藏 / 全部显示」所有轨迹（只影响显示，不删数据）
 - 轨迹图导出 1600×1200 PNG（底图 + 光晕主线 + 公里刻度 + 信息卡 + 比例尺）
 
 **区域地图（框选导出高分辨率卫星图）**
@@ -23,6 +31,8 @@
 - 细节级别：标准 / 高清 / 超清，按目标像素宽自动选缩放级别并限制瓦片数量
 - 可叠加轨迹、边框图例、比例尺、指北针、经纬度网格、影像优化（饱和度 / 对比度）
 - 多边形外背景可选透明 / 白色 / 深色；瓦片缺失自动重试与降级
+- 画质：小范围选区不再压缩字号与线宽（下限 1.15×），到顶的级别用 2× 数字放大并补对比度；导出信息卡标题 / 经纬度 / 时间字号随图幅缩放，手机上放大看也清楚
+- 空白瓦片判定按亮度标准差（32×32 缩样），浅色矢量图不会被误判成空白而降级掉分辨率
 - **图名可自定义**，直接印在导出的信息卡上
 
 **地图标点**
@@ -43,7 +53,7 @@
 - 界面内带开源地址入口（顶栏图标 + 设置页「关于 / 开源」卡片），并实时显示当前访问方式（`https · 可定位` / `http · 不可定位`）
 
 **坐标与底图**
-- 高德矢量 / 高德影像 / OpenStreetMap / 纯轨迹四种底图
+- 五种底图：高德矢量 / 高德影像 / **Esri 影像（更清晰，最高 z19）** / OpenStreetMap / 纯轨迹
 - 高德底图为 GCJ-02，轨迹与标记按 WGS-84 存储，显示时自动纠偏（`wgs2gcj` 正解 + 迭代反解），导出与分享不会出现偏移
 - 轨迹格式：导入 / 导出 GPX / GeoJSON / CSV
 
@@ -52,21 +62,21 @@
 ```
 index.html          页面结构（引入 Leaflet CDN、style.css、app.js）
 style.css           样式
-app.js              加载器：fetch 三段分片后拼成一个 IIFE 执行
-app.part1~3.js      应用逻辑分片（压缩构建产物，合计约 53 KB）
+app.js              加载器：fetch 四段分片后拼成一个 IIFE 执行
+app.part1~4.js      应用逻辑分片（压缩构建产物，合计约 62 KB）
 Dockerfile          静态镜像构建（nginx:alpine + 本仓库静态文件）
 docker/nginx.conf   站点配置（gzip、缓存策略、安全头、/healthz）
 docker-compose.yml  一键编排（端口、健康检查、只读根文件系统）
 .dockerignore       构建上下文裁剪
 ```
 
-> `app.js` 之所以拆成三段，是因为应用逻辑是单行 53 KB 的压缩产物，分片便于在网页端按序加载与逐文件校验。
-> 因为用了 `fetch`，**必须通过 http(s) 打开**（Docker / nginx / Pages 都行），直接双击 `file://` 会因跨域限制失败。
+> `app.js` 之所以拆成四段，是因为应用逻辑是单行 62 KB 的压缩产物，分片便于在网页端按序加载与逐文件校验；改版时**四段必须同批提交**，只更新 `app.js` 而漏段会让页面加载失败。
+> 因为用了 `fetch`，**必须通过 http(s) 打开**（Docker / nginx / 本机静态服务都行），直接双击 `file://` 会因跳域限制失败；仓库未开启 GitHub Pages（`ctfrookie.github.io/gps-track-map` 返回 404），线上请走 Docker + 反向代理。
 > 开源入口与「非 HTTPS 提示」这层 UI 直接内联在 `index.html` 里（一小段 `<style>` + `<script>`），不额外增加文件，也不动 `style.css` / `app.part*.js`。
 
 ## Docker 部署
 
-镜像只做一件事：用 nginx 把仓库根目录的静态文件（`index.html` / `style.css` / `app.js` / `app.part1~3.js`）发出去，没有后端、没有构建产物拷贝。
+镜像只做一件事：用 nginx 把仓库根目录的静态文件（`index.html` / `style.css` / `app.js` / `app.part1~4.js`）发出去，没有后端、没有构建产物拷贝。
 
 ### 方式一：docker compose（推荐）
 
@@ -152,7 +162,7 @@ server {
 ### 镜像特性
 
 - 基础镜像 `nginx:1.27-alpine`，镜像约 20 MB，首屏传输约 22 KB
-- 整站 gzip：三段分片 JS 从 53 KB 压到约 22 KB
+- 整站 gzip：四段分片 JS 从 62 KB 压到约 26 KB
 - 缓存策略：入口页 `no-cache`（升级后刷新即生效），`*.js` / `*.css` `max-age=600`
 - `server_tokens off`，并带 `X-Content-Type-Options` / `X-Frame-Options` / `Referrer-Policy`
 - 默认只监听 `127.0.0.1`（compose 里写死 `127.0.0.1:${TRACKMAP_PORT:-8080}:80`），对外暴露交给反代
@@ -161,4 +171,4 @@ server {
 ## 说明
 
 `app.part*.js` 为压缩后的构建产物，逻辑是一个 IIFE，包含坐标纠偏、瓦片拼接、Canvas 合成导出与多边形裁剪等实现。
-卫星瓦片来自高德，仅用于个人查看，请遵守对应服务的使用条款。
+卫星瓦片来自高德与 Esri，仅用于个人查看，请遵守对应服务的使用条款。
